@@ -10,26 +10,40 @@ import sys
 import traceback
 
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPixmap, QTextCursor
+from PySide6.QtGui import QColor, QIcon, QImage, QPixmap, QTextCursor
 from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QSizePolicy, QVBoxLayout, QWidget)
 from qfluentwidgets import (BodyLabel, CaptionLabel, CardWidget, ComboBox,
                             FluentIcon as FIF, FluentWindow, IconWidget, InfoBar, InfoBarPosition,
                             LineEdit, NavigationItemPosition, PlainTextEdit, PrimaryPushButton,
                             MessageBox, ProgressBar, PushButton, ScrollArea, SimpleCardWidget, StrongBodyLabel,
-                            SubtitleLabel, SwitchButton, TitleLabel, ToolButton, setTheme, Theme)
+                            SubtitleLabel, SwitchButton, TitleLabel, ToolButton, isDarkTheme,
+                            qconfig, setTheme, setThemeColor, Theme)
 
 from . import __version__, config, paths, settings, updater
 
 APP_NAME = f"np-ap {__version__} · Azur Promilia Auto Daily"
 log = logging.getLogger("ap")
 
+ACCENT = "#2f6fde"
+ICON_PNG = os.path.join(paths.ASSETS, "icon", "np-ap.png")
+THEMES = {"auto": Theme.AUTO, "light": Theme.LIGHT, "dark": Theme.DARK}
+
 STATE_STYLE = {  # mission state -> (label, color)
-    "claimed": ("受取済み  done", "#2e9e5b"),
-    "claimable": ("受け取る  claim", "#2f7ae5"),
-    "todo": ("未完了  to do", "#d9822b"),
-    "unknown": ("?  not found", "#8a8a8a"),
+    "claimed": ("Claimed", "#2e9e5b"),
+    "claimable": ("Ready to claim", "#2f6fde"),
+    "todo": ("To do", "#d9822b"),
+    "unknown": ("Not found", "#8a8a8a"),
 }
+TASK_ICONS = {"stamina": FIF.SPEED_HIGH, "char": FIF.PEOPLE, "kibo": FIF.HEART,
+              "craft": FIF.CAFE, "claim": FIF.COMPLETED, "login": FIF.POWER_BUTTON}
+
+
+def pill(text, color):
+    """Rounded coloured badge (readable in light and dark theme)."""
+    c = QColor(color)
+    return (f"background:rgba({c.red()},{c.green()},{c.blue()},40);color:{color};border-radius:10px;"
+            f"padding:2px 10px;font-weight:600")
 
 
 def is_admin():
@@ -158,8 +172,25 @@ class HomePage:
     def __init__(self, win):
         self.win = win
         self.widget, lay = page("home")
-        title = TitleLabel("Daily")
-        lay.addWidget(title)
+
+        # header banner
+        banner = SimpleCardWidget()
+        bh = QHBoxLayout(banner)
+        bh.setContentsMargins(20, 16, 20, 16)
+        logo = QLabel()
+        logo.setPixmap(QPixmap(ICON_PNG).scaled(56, 56, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        bh.addWidget(logo)
+        tcol = QVBoxLayout()
+        tcol.setSpacing(0)
+        tcol.addWidget(TitleLabel("np-ap"))
+        sub = CaptionLabel(f"Azur Promilia (JP) auto-daily  ·  v{__version__}")
+        tcol.addWidget(sub)
+        bh.addLayout(tcol)
+        bh.addStretch(1)
+        self.status = QLabel()
+        self.set_status("Idle", "#8a8a8a")
+        bh.addWidget(self.status, 0, Qt.AlignVCenter)
+        lay.addWidget(banner)
 
         top = QHBoxLayout()
         top.setSpacing(14)
@@ -171,31 +202,37 @@ class HomePage:
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
         self.check_rows = {}
+        check_icons = {"Administrator": FIF.FINGERPRINT, "Game window": FIF.GAME, "Resolution": FIF.FIT_PAGE
+                       if hasattr(FIF, "FIT_PAGE") else FIF.ZOOM, "Screen capture": FIF.CAMERA
+                       if hasattr(FIF, "CAMERA") else FIF.PHOTO, "Open world HUD": FIF.GLOBE
+                       if hasattr(FIF, "GLOBE") else FIF.VIEW}
         for i, name in enumerate(["Administrator", "Game window", "Resolution", "Screen capture", "Open world HUD"]):
+            ic = IconWidget(check_icons[name])
+            ic.setFixedSize(16, 16)
             dot = StatusDot()
             dot.set(None)
-            lbl = BodyLabel(name)
             det = CaptionLabel("not tested")
             det.setWordWrap(True)
-            grid.addWidget(dot, i, 0)
-            grid.addWidget(lbl, i, 1)
-            grid.addWidget(det, i, 2)
+            grid.addWidget(ic, i, 0)
+            grid.addWidget(BodyLabel(name), i, 1)
+            grid.addWidget(dot, i, 2)
+            grid.addWidget(det, i, 3)
             self.check_rows[name] = (dot, det)
-        grid.setColumnStretch(2, 1)
+        grid.setColumnStretch(3, 1)
         self.conn.v.addLayout(grid)
-        self.preview = QLabel("preview appears after a connection test")
+        self.preview = QLabel("Preview appears after a connection test")
         self.preview.setAlignment(Qt.AlignCenter)
         self.preview.setMinimumHeight(180)
-        self.preview.setStyleSheet("color:#888;border:1px dashed #999;border-radius:6px")
+        self.preview.setStyleSheet("color:#8a8a8a;border:1px dashed rgba(128,128,128,0.6);border-radius:8px")
         self.conn.v.addWidget(self.preview)
         top.addWidget(self.conn, 3)
 
         # run card
         self.runc = Card("Run", FIF.PLAY)
-        self.start_btn = PrimaryPushButton(FIF.PLAY, "Start one-shot (all enabled tasks)")
-        self.start_btn.setMinimumHeight(40)
+        self.start_btn = PrimaryPushButton(FIF.PLAY, "Start one-shot")
+        self.start_btn.setMinimumHeight(44)
         self.start_btn.clicked.connect(lambda: win.start_run(None))
-        self.stop_btn = PushButton(FIF.CANCEL, "Stop")
+        self.stop_btn = PushButton(FIF.PAUSE, "Stop")
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(win.stop_run)
         self.force_sw = SwitchButton()
@@ -207,26 +244,39 @@ class HomePage:
         self.hint = CaptionLabel("")
         self.hint.setWordWrap(True)
         self.runc.v.addWidget(self.hint)
-        self.status = SubtitleLabel("Idle")
-        self.runc.v.addWidget(self.status)
         self.runc.v.addStretch(1)
         top.addWidget(self.runc, 2)
         lay.addLayout(top)
 
-        # missions card
-        self.mc = Card("Today's missions (read from the game)", FIF.CALENDAR)
+        # missions card (English meaning + the Japanese text the bot reads)
+        self.mc = Card("Today's missions", FIF.CALENDAR)
+        self.progress = QLabel()
+        self.mc.head.addWidget(self.progress)
         self.refresh_btn = PushButton(FIF.SYNC, "Read from game")
         self.refresh_btn.clicked.connect(win.read_missions)
         self.mc.head.addWidget(self.refresh_btn)
         mg = QGridLayout()
+        mg.setVerticalSpacing(8)
+        mg.setHorizontalSpacing(12)
         self.mission_rows = {}
         for i, key in enumerate(["login", "stamina", "char", "kibo", "craft"]):
-            text = "ログインする" if key == "login" else settings.TASK_INFO[key][1]
-            mg.addWidget(BodyLabel(text), i, 0)
-            st = BodyLabel("—")
-            mg.addWidget(st, i, 1, Qt.AlignRight)
+            en, jp = settings.MISSION_EN[key]
+            ic = IconWidget(TASK_ICONS[key])
+            ic.setFixedSize(18, 18)
+            col = QVBoxLayout()
+            col.setSpacing(0)
+            col.addWidget(BodyLabel(en))
+            jl = CaptionLabel(jp)
+            jl.setTextColor(QColor(120, 120, 120), QColor(160, 160, 160))
+            col.addWidget(jl)
+            st = QLabel("—")
+            mg.addWidget(ic, i, 0)
+            mg.addLayout(col, i, 1)
+            mg.addWidget(st, i, 2, Qt.AlignRight)
             self.mission_rows[key] = st
+        mg.setColumnStretch(1, 1)
         self.mc.v.addLayout(mg)
+        self.set_states({})
         lay.addWidget(self.mc)
 
         # log
@@ -242,11 +292,29 @@ class HomePage:
         self.logc.v.addWidget(self.log)
         lay.addWidget(self.logc)
 
+    def set_status(self, text, color):
+        self.status.setText(f"●  {text}")
+        self.status.setStyleSheet(pill(text, color))
+
     def set_states(self, st):
+        done = 0
         for key, lbl in self.mission_rows.items():
-            name, color = STATE_STYLE.get(st.get(key, "unknown"), STATE_STYLE["unknown"]) if st else ("—", "#8a8a8a")
+            state = st.get(key) if st else None
+            if state is None:
+                lbl.setText("—")
+                lbl.setStyleSheet("color:#8a8a8a")
+                continue
+            name, color = STATE_STYLE.get(state, STATE_STYLE["unknown"])
+            done += state in ("claimed", "claimable")
             lbl.setText(name)
-            lbl.setStyleSheet(f"color:{color};font-weight:600")
+            lbl.setStyleSheet(pill(name, color))
+        if st:
+            color = "#2e9e5b" if done == len(self.mission_rows) else "#d9822b"
+            self.progress.setText(f"{done}/{len(self.mission_rows)} done")
+            self.progress.setStyleSheet(pill("", color))
+        else:
+            self.progress.setText("not read yet")
+            self.progress.setStyleSheet("color:#8a8a8a")
 
 
 class TasksPage:
@@ -263,7 +331,7 @@ class TasksPage:
         self.switches = {}
         for key in settings.DEFAULTS["order"]:
             title, mission, desc = settings.TASK_INFO[key]
-            card = Card(title, FIF.CHECKBOX)
+            card = Card(title, TASK_ICONS[key])
             sw = SwitchButton()
             sw.setChecked(bool(s["tasks"].get(key, True)))
             sw.checkedChanged.connect(lambda v, k=key: win.set_task(k, v))
@@ -272,7 +340,8 @@ class TasksPage:
             card.head.addWidget(run1)
             card.head.addWidget(sw)
             self.switches[key] = sw
-            m = CaptionLabel(f"Mission: {mission}")
+            en = settings.MISSION_EN.get(key, (mission, mission))
+            m = CaptionLabel(f"Mission: {en[0]}  ·  {mission}" if key in settings.MISSION_EN else f"Mission: {mission}")
             d = BodyLabel(desc)
             d.setWordWrap(True)
             card.v.addWidget(m)
@@ -296,6 +365,16 @@ class SettingsPage:
         self.widget, lay = page("settings")
         lay.addWidget(TitleLabel("Settings"))
         s = win.s
+
+        look = Card("Appearance", FIF.PALETTE)
+        theme = ComboBox()
+        theme.addItems(["Follow system", "Light", "Dark"])
+        keys = ["auto", "light", "dark"]
+        theme.setCurrentIndex(keys.index(s.get("theme", "auto")) if s.get("theme") in keys else 0)
+        theme.currentIndexChanged.connect(lambda i: win.set_theme(keys[i]))
+        self.theme_box = theme
+        look.v.addWidget(SettingRow("Theme", "Light, dark, or follow the Windows setting", theme))
+        lay.addWidget(look)
 
         run = Card("Run behaviour", FIF.SPEED_HIGH)
         delay = choice([0, 1, 2, 3, 5, 10, 15, 30], int(s["start_delay"]),
@@ -403,7 +482,8 @@ class MainWindow(FluentWindow):
         self.s = settings.load()
         self.worker = None
         self.setWindowTitle(APP_NAME)
-        self.resize(1100, 820)
+        self.setWindowIcon(QIcon(ICON_PNG))
+        self.resize(1120, 860)
 
         self.bridge = LogBridge()
         self.bridge.line.connect(self.append_log)
@@ -421,6 +501,10 @@ class MainWindow(FluentWindow):
         self.addSubInterface(self.home.widget, FIF.HOME, "Daily")
         self.addSubInterface(self.tasks.widget, FIF.CHECKBOX, "Tasks")
         self.addSubInterface(self.tools.widget, FIF.DEVELOPER_TOOLS, "Tools")
+        self.navigationInterface.addItem(routeKey="theme_toggle", icon=FIF.CONSTRACT, text="Light / dark",
+                                         onClick=self.toggle_theme, selectable=False,
+                                         tooltip="Switch light / dark theme",
+                                         position=NavigationItemPosition.BOTTOM)
         self.addSubInterface(self.settings_page.widget, FIF.SETTING, "Settings", NavigationItemPosition.BOTTOM)
         self.update_hint()
         self.uworker = None
@@ -446,7 +530,10 @@ class MainWindow(FluentWindow):
         for b in (self.home.start_btn, self.home.test_btn, self.home.refresh_btn):
             b.setEnabled(not running)
         self.home.stop_btn.setEnabled(running)
-        self.home.status.setText(label if running else "Idle")
+        if running:
+            self.home.set_status(label, ACCENT)
+        else:
+            self.home.set_status("Idle", "#8a8a8a")
 
     def launch(self, label, fn, *args, on_done=None, **kw):
         if self.worker and self.worker.isRunning():
@@ -483,6 +570,19 @@ class MainWindow(FluentWindow):
         self.s["tasks"][key] = bool(on)
         settings.save(self.s)
         self.update_hint()
+
+    def set_theme(self, key):
+        setTheme(THEMES.get(key, Theme.AUTO), save=False)
+        self.s["theme"] = key
+        settings.save(self.s)
+
+    def toggle_theme(self):
+        key = "light" if isDarkTheme() else "dark"
+        self.set_theme(key)
+        box = self.settings_page.theme_box
+        box.blockSignals(True)
+        box.setCurrentIndex(["auto", "light", "dark"].index(key))
+        box.blockSignals(False)
 
     def restore_defaults(self):
         import copy
@@ -671,8 +771,14 @@ def main():
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
     except Exception:
         pass
+    try:   # own taskbar icon/group instead of python's
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("np-ap.auto-daily")
+    except Exception:
+        pass
     app = QApplication(sys.argv)
-    setTheme(Theme.AUTO)
+    app.setWindowIcon(QIcon(ICON_PNG))
+    setThemeColor(ACCENT, save=False)
+    setTheme(THEMES.get(settings.load().get("theme", "auto"), Theme.AUTO), save=False)
     w = MainWindow()
     w.show()
     sys.exit(app.exec())

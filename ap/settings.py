@@ -8,6 +8,15 @@ from . import config, paths
 ROOT = paths.DATA_DIR          # working dir for logs/debug (kept for older callers)
 PATH = paths.SETTINGS
 
+# what each daily mission means (shown next to the Japanese text read from the game)
+MISSION_EN = {
+    "login": ("Log in", "ログインする"),
+    "stamina": ("Spend 200 Primal Tide", "原初の潮を200消費する"),
+    "char": ("Level up a character once", "キャラクターを1回レベルアップする"),
+    "kibo": ("Level up a Kibo once", "キボを1回レベルアップする"),
+    "craft": ("Craft or cook once", "農園製作／料理を1回行う"),
+}
+
 TASK_INFO = {  # key: (title, mission text, description)
     "stamina": ("Stamina (結晶抽出)", "原初の潮を200消費する",
                 "Runs デイリー依頼 › 結晶抽出 solo, auto-battles, opens the chest with the chosen multiplier."),
@@ -34,6 +43,7 @@ DEFAULTS = {
     "save_debug": True,
     "stop_hotkey": "F12",
     "game_exe": "AzurPromiliaJP.exe",
+    "theme": "auto",                 # auto | light | dark
 }
 
 HOTKEYS = {f"F{i}": 0x6F + i for i in range(1, 13)}   # VK_F1 = 0x70

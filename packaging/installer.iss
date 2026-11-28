@@ -22,6 +22,9 @@ WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
 UninstallDisplayIcon={app}\np-ap.exe
+SetupIconFile=..\assets\icon\np-ap.ico
+; tell Explorer to refresh its icon cache after install/update, so shortcuts show the new icon
+ChangesAssociations=yes
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked

@@ -22,5 +22,6 @@ exe = EXE(
     console=False,          # GUI app
     uac_admin=True,         # UAC prompt on start: input to the elevated game needs admin
     upx=False,              # UPX-packed exes trigger far more antivirus false positives
+    icon=os.path.join(ROOT, "assets", "icon", "np-ap.ico"),
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="np-ap", upx=False)

@@ -36,6 +36,13 @@ jobs:
       - name: Sanity check (imports + all templates load)
         run: python -c "import ap.runner, ap.gui; from ap.vision import Templates; t = Templates(); print(len(t.img), 'templates'); assert len(t.img) >= 30"
 
+      - name: Packaging check (icon wired into exe + installer)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path assets/icon/np-ap.ico)) { throw "assets/icon/np-ap.ico missing" }
+          if (-not (Select-String -Quiet -Path packaging/np-ap.spec -Pattern "np-ap.ico")) { throw "np-ap.spec has no icon=" }
+          if (-not (Select-String -Quiet -Path packaging/installer.iss -Pattern "SetupIconFile")) { throw "installer.iss has no SetupIconFile" }
+
       - name: PyInstaller
         run: pyinstaller --noconfirm --clean packaging/np-ap.spec --distpath dist --workpath build
 

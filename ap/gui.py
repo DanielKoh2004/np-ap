@@ -539,11 +539,19 @@ class MainWindow(FluentWindow):
         if self.worker and self.worker.isRunning():
             self.toast("warning", "Busy", "Wait for the current job or press Stop.")
             return
+        config.STOP.clear()        # Stop applies to the running job only, never to the next one
         self.worker = Worker(fn, *args, **kw)
         self.worker.done.connect(lambda r: (self.busy(False), on_done and on_done(r)))
-        self.worker.failed.connect(lambda e: (self.busy(False), self.toast("error", "Failed", e)))
+        self.worker.failed.connect(self.job_failed)
         self.busy(True, label)
         self.worker.start()
+
+    def job_failed(self, err):
+        self.busy(False)
+        if err.startswith("Stopped"):
+            self.toast("warning", "Stopped", "The job was stopped.")
+        else:
+            self.toast("error", "Failed", err)
 
     def update_hint(self):
         on = [settings.TASK_INFO[k][0] for k in self.s["order"] if self.s["tasks"].get(k)]

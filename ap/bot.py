@@ -6,7 +6,7 @@ import time
 import cv2
 
 from . import config, inputs
-from .vision import Templates
+from .vision import WORLD_ANCHORS, WORLD_MIN, Templates, is_world, world_anchors  # noqa: F401
 from .window import Game
 
 log = logging.getLogger("ap")
@@ -103,8 +103,7 @@ class Bot:
         (menus fade out and the HUD slides back in, so a single check is too early)."""
         end = time.time() + wait
         while True:
-            hit = self.find("world_hud", threshold=0.75)
-            if hit:
+            if is_world(self.t, self.shot()):
                 return True
             if time.time() >= end:
                 return False

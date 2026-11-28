@@ -11,7 +11,9 @@
     520,
     56
    ],
-   "src": "char_levelup/2"
+   "src": "char_levelup/3",
+   "mode": "white",
+   "threshold": 0.8
   },
   "daily_icon": {
    "box": [
@@ -334,6 +336,28 @@
     44
    ],
    "src": "debug/233115 (opened state)"
+  },
+  "hud_minimap_esc": {
+   "box": [
+    22,
+    52,
+    40,
+    22
+   ],
+   "src": "char_levelup/3",
+   "mode": "white",
+   "threshold": 0.8
+  },
+  "hud_keys_left": {
+   "box": [
+    28,
+    860,
+    180,
+    28
+   ],
+   "src": "char_levelup/3",
+   "mode": "white",
+   "threshold": 0.85
   }
  }
 }

@@ -20,6 +20,7 @@ def is_admin():
 # --- connection test -----------------------------------------------------
 def test_connection():
     """Read-only checks. Returns (checks, frame) where checks = [(name, ok, detail)]."""
+    config.STOP.clear()
     checks, frame = [], None
     checks.append(("Administrator", is_admin(),
                    "running as admin" if is_admin() else "not admin - the game runs elevated, input will be blocked"))
@@ -39,8 +40,12 @@ def test_connection():
     except Exception as e:
         checks.append(("Screen capture", False, str(e)))
         return checks, frame
-    hud = bot.t.find(frame, "world_hud", threshold=0.75)
-    checks.append(("Open world HUD", bool(hud), f"score {hud[2]:.2f}" if hud else "not visible (fine if a menu is open)"))
+    from .vision import WORLD_MIN, world_anchors
+    hits = world_anchors(bot.t, frame)
+    n = sum(1 for h in hits.values() if h)
+    detail = ", ".join(f"{k}:{h[2]:.2f}" if h else f"{k}:-" for k, h in hits.items())
+    checks.append(("Open world HUD", n >= WORLD_MIN,
+                   f"{n}/{len(hits)} markers ({detail})" + ("" if n >= WORLD_MIN else " - fine if a menu is open")))
     return checks, frame
 
 

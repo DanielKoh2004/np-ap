@@ -19,6 +19,7 @@ class Templates:
         meta = json.load(open(os.path.join(ROOT, "templates.json"), encoding="utf-8"))["templates"]
         self.box = {k: v["box"] for k, v in meta.items()}
         self.mode = {k: v.get("mode", "color") for k, v in meta.items()}
+        self.thr = {k: v.get("threshold") for k, v in meta.items()}   # per-template default
         self.img = {}
         for k in meta:
             data = np.fromfile(os.path.join(ROOT, "templates", f"{k}.png"), np.uint8)
@@ -32,6 +33,8 @@ class Templates:
             yield base if sc == 1.0 else cv2.resize(base, None, fx=sc, fy=sc, interpolation=cv2.INTER_LINEAR)
 
     def find(self, frame, name, roi=None, threshold=None):
+        if threshold is None:
+            threshold = self.thr.get(name)
         best = None
         for tpl in self._tpls(name):
             hit = self._find1(frame, name, tpl, roi, threshold)
@@ -90,3 +93,18 @@ class Templates:
             if all(abs(h[1] - m[1]) > 15 or abs(h[0] - m[0]) > 30 for m in merged):
                 merged.append(h)
         return sorted(merged, key=lambda h: h[1])
+
+
+# Open-world HUD anchors (white-text matching, so the scenery behind them doesn't matter).
+# World = at least WORLD_MIN of them visible: one HUD element changing (events, unlocks,
+# notification dots, a bright sky) can't break detection, and no menu/battle screen has 2.
+WORLD_ANCHORS = ("world_hud", "hud_minimap_esc", "hud_keys_left")
+WORLD_MIN = 2
+
+
+def world_anchors(t, frame):
+    return {a: t.find(frame, a) for a in WORLD_ANCHORS}
+
+
+def is_world(t, frame):
+    return sum(1 for hit in world_anchors(t, frame).values() if hit) >= WORLD_MIN

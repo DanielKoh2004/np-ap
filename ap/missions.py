@@ -23,19 +23,34 @@ BTN_X, BTN_W = 1290, 220
 
 
 def pages(bot, max_pages=15):
-    """Yield frames of the mission list from top to bottom. Stops when scrolling no longer
-    changes the list (bottom reached), so it works for any number of missions / any order."""
+    """Yield frames of the mission list from top to bottom. Stops only when the list provably
+    stopped moving: a 'no change' after a scroll is re-checked with a second, larger scroll
+    (a single wheel event can be lost or still animating), so short reads can't happen."""
     import numpy as np
+
+    def area(f):
+        return f[LIST_Y0:LIST_Y0 + LIST_H, ROW_X:BTN_X + BTN_W].astype(np.int16)
+
+    def moved(a, b):
+        return np.abs(a - b).mean() >= 2.0
+
     bot.scroll(1000, 450, 15)                    # to the top
-    prev = None
+    f = bot.shot()
+    prev = area(f)
+    yield f
     for _ in range(max_pages):
-        f = bot.shot()
-        area = f[LIST_Y0:LIST_Y0 + LIST_H, ROW_X:BTN_X + BTN_W].astype(np.int16)
-        if prev is not None and np.abs(area - prev).mean() < 2.0:
-            return                               # list didn't move: bottom reached
-        yield f
-        prev = area
         bot.scroll(1000, 450, -3)
+        f = bot.shot()
+        cur = area(f)
+        if not moved(cur, prev):                 # maybe the bottom - confirm
+            bot.sleep(0.6)
+            bot.scroll(1010, 470, -5)
+            f = bot.shot()
+            cur = area(f)
+            if not moved(cur, prev):
+                return                           # really the bottom
+        yield f
+        prev = cur
 
 
 def row_state(bot, f, row_y):

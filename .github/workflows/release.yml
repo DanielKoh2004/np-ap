@@ -1,0 +1,68 @@
+# Push a tag like v0.2.0 -> builds the exe + installer on Windows and publishes a GitHub Release.
+# The app's auto-updater reads the latest release and installs np-ap-setup-X.Y.Z.exe from it.
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:        # manual test build (artifact only, no release)
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Version from tag
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart("v")
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { $v = "0.0.0" }
+          "__version__ = `"$v`"" | Set-Content -Encoding utf8NoBOM ap/_version.py
+          "VERSION=$v" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Host "version $v"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt pyinstaller
+
+      - name: Sanity check (imports + all templates load)
+        run: python -c "import ap.runner, ap.gui; from ap.vision import Templates; t = Templates(); print(len(t.img), 'templates'); assert len(t.img) >= 30"
+
+      - name: PyInstaller
+        run: pyinstaller --noconfirm --clean packaging/np-ap.spec --distpath dist --workpath build
+
+      - name: Inno Setup installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$env:VERSION" packaging/installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Portable zip
+        shell: pwsh
+        run: Compress-Archive -Path dist/np-ap/* -DestinationPath "dist/np-ap-portable-$env:VERSION.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: np-ap-${{ env.VERSION }}
+          path: |
+            dist/np-ap-setup-*.exe
+            dist/np-ap-portable-*.zip
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/np-ap-setup-*.exe
+            dist/np-ap-portable-*.zip
+          generate_release_notes: true
